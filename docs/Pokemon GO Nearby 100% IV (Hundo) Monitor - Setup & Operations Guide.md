@@ -8,25 +8,27 @@ This document captures the complete, verified recipe for monitoring live Pokemon
 
 ### **End-to-End Data Flow**
 
-\[Discord Web Channels in Chrome (macOS)\]  
-        \|  
-        v  (MutationObserver detects new spawn messages)  
-\[Tampermonkey GitHub Loader v1.1\] \---\> Stores LOCAL\_DEFAULTS (Coords, Topic, Webhook)  
-        \|  (Pulls latest commit on Cmd+R & checks GitHub every 60 minutes)  
-        v  
-\[pogo-hundo-monitor.user.js (v4.3 in Private GitHub Repo)\]  
-        \|  
-        \+--\> 1\. Filter: US spawns only & skip caught hundos  
-        \+--\> 2\. Parse: Name, Dex \#, IV, CP, LVL, Size, DSP/Seen, 3-Tier Icon  
-        \+--\> 3\. Geocode: Persistent GM\_setValue Cache \-\> Photon API (limit=5, osm\_tag=place)  
-        \+--\> 4\. Distance: Haversine check against closest candidate \<= maxKm  
-        \+--\> 5\. Ambiguity Control: Skip ignored cities or enforce Verified-Only filter  
-        \|  
-        v  
-\[Notification Router (Modes: default / ntfy / discord)\]  
-        \|  
-        \+--\> Primary: ntfy.sh JSON API (HTTP 200\) \--------\> \[Android ntfy App (FCM)\]  
-        \+--\> Fallback (HTTP 429 / Error): Discord Webhook \-\> \[Private Discord Server\]
+```mermaid
+flowchart TD
+    discord["Discord Web Channels in Chrome (macOS)"]
+    loader["Tampermonkey GitHub Loader v1.1"]
+    monitor["pogo-hundo-monitor.user.js (v4.3 in Private GitHub Repo)"]
+    filter["1. Filter: US spawns only and skip caught hundos"]
+    parse["2. Parse: Name, Dex #, IV, CP, LVL, Size, DSP/Seen, 3-Tier Icon"]
+    geocode["3. Geocode: Persistent GM_setValue Cache to Photon API (limit=5, osm_tag=place)"]
+    distance["4. Distance: Haversine check against closest candidate <= maxKm"]
+    ambiguity["5. Ambiguity: Skip ignored cities or enforce Verified-Only filter"]
+    router["Notification Router (Modes: default / ntfy / discord)"]
+    ntfy["Android ntfy App (FCM)"]
+    webhook["Private Discord Server"]
+
+    discord -->|"MutationObserver detects new spawn messages"| loader
+    loader -->|"Pulls latest commit on Cmd+R and checks GitHub every 60 minutes"| monitor
+    loader -->|"Stores LOCAL_DEFAULTS (Coords, Topic, Webhook)"| monitor
+    monitor --> filter --> parse --> geocode --> distance --> ambiguity --> router
+    router -->|"Primary: ntfy.sh JSON API (HTTP 200)"| ntfy
+    router -->|"Fallback (HTTP 429 / Error): Discord Webhook"| webhook
+```
 
 ### **Technology Stack Summary**
 
@@ -115,77 +117,79 @@ This deployment pattern separates secrets from code. Your personal coordinates, 
 
 Create a new script in Tampermonkey and paste the Loader below, filling in your GitHub details and LOCAL\_DEFAULTS. When first loaded, click **Always allow domain** if Tampermonkey prompts for GitHub, Photon, ntfy, or Discord.
 
-// \==UserScript==  
-// @name         Discord PoGo Monitor (GitHub Loader)  
-// @namespace    http\://tampermonkey.net/  
-// @version      1.1  
-// @match        https\://discord.com/channels/\*  
-// @grant        GM\_xmlhttpRequest  
-// @grant        GM\_getValue  
-// @grant        GM\_setValue  
-// @grant        GM\_registerMenuCommand  
-// @connect      api.github.com  
-// @connect      photon.komoot.io  
-// @connect      ntfy.sh  
-// @connect      discord.com  
-// \==/UserScript==
+```javascript
+// ==UserScript==
+// @name         Discord PoGo Monitor (GitHub Loader)
+// @namespace    http://tampermonkey.net/
+// @version      1.1
+// @match        https://discord.com/channels/*
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_registerMenuCommand
+// @connect      api.github.com
+// @connect      photon.komoot.io
+// @connect      ntfy.sh
+// @connect      discord.com
+// ==/UserScript==
 
-(function () {  
+(function () {
     'use strict';
 
-    const GITHUB\_USER \= "YOUR\_GITHUB\_USERNAME";  
-    const GITHUB\_REPO \= "pogo\_monitor";  
-    const FILE\_PATH   \= "pogo-hundo-monitor.user.js";  
-    const GITHUB\_PAT  \= "github\_pat\_YOUR\_READ\_ONLY\_TOKEN";  
-    const CHECK\_INTERVAL\_MS \= 60 \* 60 \* 1000;
+    const GITHUB_USER = "YOUR_GITHUB_USERNAME";
+    const GITHUB_REPO = "pogo_monitor";
+    const FILE_PATH   = "pogo-hundo-monitor.user.js";
+    const GITHUB_PAT  = "github_pat_YOUR_READ_ONLY_TOKEN";
+    const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-    // Personal defaults stay strictly local in Tampermonkey (never pushed to GitHub)  
-    const LOCAL\_DEFAULTS \= {  
-        homeLat: 38.8106,  
-        homeLon: \-90.6998,  
-        maxKm: 200,  
-        ntfyTopic: "your-private-ntfy-topic",  
-        webhookUrl: "YOUR\_PRIVATE\_DISCORD\_WEBHOOK\_URL",  
-        notifyChannel: "default", // "default", "ntfy", or "discord"  
-        notifyFilter: "all",      // "all" or "verified"  
-        dryRun: false  
+    // Personal defaults stay strictly local in Tampermonkey (never pushed to GitHub)
+    const LOCAL_DEFAULTS = {
+        homeLat: 38.8106,
+        homeLon: -90.6998,
+        maxKm: 200,
+        ntfyTopic: "your-private-ntfy-topic",
+        webhookUrl: "YOUR_PRIVATE_DISCORD_WEBHOOK_URL",
+        notifyChannel: "default", // "default", "ntfy", or "discord"
+        notifyFilter: "all",      // "all" or "verified"
+        dryRun: false
     };
 
-    let loadedCode \= "";
+    let loadedCode = "";
 
-    function fetchScript(onSuccess) {  
-        GM\_xmlhttpRequest({  
-            method: "GET",  
-            url: \`https\://api.github.com/repos/$GITHU{B}_{U}SER/${GITHUB\_REPO}/contents/$FIL{E}_{P}ATH?t=${Date.now()}\`,  
-            headers: {  
-                "Authorization": \`Bearer \${GITHUB\_PAT}\`,  
-                "Accept": "application/vnd.github.raw+json"  
-            },  
-            onload: function (res) {  
-                if (res.status \=== 200\) {  
-                    onSuccess(res.responseText);  
-                } else {  
-                    console.error(\`\[PoGo Loader\] GitHub fetch failed (HTTP \${res.status}):\`, res.responseText);  
-                }  
-            }  
+    function fetchScript(onSuccess) {
+        GM_xmlhttpRequest({
+            method: "GET",
+            url: `https://api.github.com/repos/${GITHUB_USER}/${GITHUB_REPO}/contents/${FILE_PATH}?t=${Date.now()}`,
+            headers: {
+                "Authorization": `Bearer ${GITHUB_PAT}`,
+                "Accept": "application/vnd.github.raw+json"
+            },
+            onload: function (res) {
+                if (res.status === 200) {
+                    onSuccess(res.responseText);
+                } else {
+                    console.error(`[PoGo Loader] GitHub fetch failed (HTTP ${res.status}):`, res.responseText);
+                }
+            }
         });  
     }
 
-    fetchScript((code) \=\> {  
-        loadedCode \= code;  
-        console.log("\[PoGo Loader\] Loaded latest script from GitHub.");  
+    fetchScript((code) => {
+        loadedCode = code;
+        console.log("[PoGo Loader] Loaded latest script from GitHub.");
         eval(code);
 
-        setInterval(() \=\> {  
-            fetchScript((latestCode) \=\> {  
-                if (latestCode && latestCode \!== loadedCode) {  
-                    console.log("\[PoGo Loader\] New version detected on GitHub\! Reloading tab...");  
-                    location.reload();  
-                }  
-            });  
-        }, CHECK\_INTERVAL\_MS);  
-    });  
+        setInterval(() => {
+            fetchScript((latestCode) => {
+                if (latestCode && latestCode !== loadedCode) {
+                    console.log("[PoGo Loader] New version detected on GitHub! Reloading tab...");
+                    location.reload();
+                }
+            });
+        }, CHECK_INTERVAL_MS);
+    });
 })();
+```
 
 ### **5.3 Main Monitor Script Configuration Pattern (v4.3 in GitHub)**
 
