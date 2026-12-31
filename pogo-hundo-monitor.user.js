@@ -19,14 +19,18 @@
     const POKEBALL_FALLBACK_ICON = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png";
 
     // ===== 1. PERSISTENT STORAGE =====
-    let CONFIG = GM_getValue("pogo_config", {
-        homeLat: 38.654216241388504,
-        homeLon: -90.57136470165634,
+    const FALLBACK_DEFAULTS = GM_getValue("pogo_config", {
+        homeLat: 0,
+        homeLon: 0,
         maxKm: 50,
-        ntfyTopic: "kaduvva_hundo",
+        ntfyTopic: "",
         webhookUrl: "",
         dryRun: false
     });
+
+    // Pull defaults from the local Tampermonkey Loader if present, then layer any saved menu overrides on top
+    const BASE_DEFAULTS = (typeof LOCAL_DEFAULTS !== "undefined") ? LOCAL_DEFAULTS : FALLBACK_DEFAULTS;
+    let CONFIG = { ...BASE_DEFAULTS, ...GM_getValue("pogo_config", {}) };
 
     // Bumped to v5 so old street-name false positives get re-checked with osm_tag=place
     const geoCache = new Map(Object.entries(GM_getValue("pogo_geo_cache_v5", {})));
