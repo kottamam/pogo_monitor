@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Discord PoGo Nearby Hundo Monitor
 // @namespace    http://tampermonkey.net/
-// @version      4.2
-// @description  Monitors Discord for nearby 100% IV spawns with ntfy/Discord routing, Verified-only filter, 3-tier Pokémon icons, and osm_tag=place filtering
+// @version      4.3
+// @description  Monitors Discord for nearby 100% IV spawns with IV/CP/LVL/Size/DSP stats, timestamp footer, ntfy/Discord routing, Verified-only filter, and 3-tier Pokémon icons
 // @match        https://discord.com/channels/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
@@ -30,7 +30,6 @@
         dryRun: false
     };
 
-    // Pull personal defaults from the local Tampermonkey Loader if present, then layer saved menu overrides on top
     const BASE_DEFAULTS = (typeof LOCAL_DEFAULTS !== "undefined") ? LOCAL_DEFAULTS : FALLBACK_DEFAULTS;
     let CONFIG = { ...FALLBACK_DEFAULTS, ...BASE_DEFAULTS, ...GM_getValue("pogo_config", {}) };
 
@@ -217,7 +216,7 @@
         const testIcon = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png";
         sendPhoneAlert(
             "✅ Pikachu (Test Alert)",
-            "Pokemon: Pikachu\nDistance: 5 km\nLocation: St. Louis\nStatus: ✅ Verified location\nSource: Test / Manual Check",
+            "💯 100.00 (15/15/15) | ⚔️ CP 649 | ⬆️ LVL 21 | 📏 M\n⏳ DSP: in 25 minutes\n📍 St. Louis (5 km)\n✅ Verified location\n📡 Test / Manual Check",
             testIcon,
             false
         );
@@ -238,6 +237,10 @@
         return { channel: parts[1] ? parts[1].trim() : "Unknown Channel", server: "Discord" };
     }
 
+    function getFormattedTime() {
+        return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
     function haversineKm(lat1, lon1, lat2, lon2) {
         const R = 6371;
         const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -254,6 +257,42 @@
             img.replaceWith(document.createTextNode(img.alt));
         });
         return clone.innerText || "";
+    }
+
+    function extractSpawnStats(text) {
+        const stats = {};
+
+        // IV: Catch 'Em All ":iv: 100.00 (15/15/15)" or PokeXperience ":100:" / "💯"
+        const ivMatch = text.match(/(?::iv:|IV)\s*([\d.]+(?:\s*\(\d+\/\d+\/\d+\))?)/i);
+        if (ivMatch) {
+            stats.iv = ivMatch[1].trim();
+        } else if (/(?::100:|💯)/.test(text)) {
+            stats.iv = "100%";
+        }
+
+        // CP: ":cp: 649" or "CP 269"
+        const cpMatch = text.match(/(?::cp:|\bCP)\s*(\d+)/i);
+        if (cpMatch) stats.cp = cpMatch[1];
+
+        // Level: ":lvl: 21" or "LVL 11"
+        const lvlMatch = text.match(/(?::lvl:|\bLVL)\s*([\d.]+)/i);
+        if (lvlMatch) stats.lvl = lvlMatch[1];
+
+        // Size: ":size: M" or PokeXperience ":hxs:" / "@HXS" / ":xxl:"
+        const sizeMatch = text.match(/(?::size:|\bSIZE)\s*(XXS|XS|S|M|L|XL|XXL)\b/i) ||
+                          text.match(/(?:@|:)(H?XXS|H?XS|H?XL|H?XXL)(?::|\b)/i);
+        if (sizeMatch) stats.size = sizeMatch[1].toUpperCase();
+
+        // DSP / Seen timer
+        const dspMatch = text.match(/(?::dsp:|\bDSP)\s*((?:in\s+)?\d+\s+(?:seconds?|minutes?|hours?)(?:\s+ago)?(?:\s*\([^)]+\))?)/i);
+        const seenMatch = text.match(/\bSeen\s+(\d+\s+(?:seconds?|minutes?|hours?)\s+ago)/i);
+        if (dspMatch) {
+            stats.dsp = `⏳ DSP: ${dspMatch[1].trim()}`;
+        } else if (seenMatch) {
+            stats.dsp = `👁️ Seen: ${seenMatch[1].trim()}`;
+        }
+
+        return stats;
     }
 
     function extractPokemonInfo(text, node) {
@@ -276,29 +315,24 @@
 
         // 3-Tier Icon Fallback: Discord CDN Emoji (.png) -> PokeAPI Artwork -> Pokéball
         let iconUrl = null;
-
-        // Tier 1: Discord CDN custom emoji matching the Pokédex number (e.g. alt=":399:")
         const imgs = Array.from(node.querySelectorAll('img[src*="cdn.discordapp.com/emojis/"]'));
         const pokeImg = imgs.find(img => /^:\d{1,4}:$/.test((img.alt || "").trim()));
         if (pokeImg && pokeImg.src) {
             iconUrl = pokeImg.src.split("?")[0].replace(/\.(webp|gif)$/i, ".png");
         }
-
-        // Tier 2: PokeAPI official artwork using Pokédex number
         if (!iconUrl && dexNum && dexNum >= 1 && dexNum <= 1025) {
             iconUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNum}.png`;
         }
-
-        // Tier 3: Guaranteed Pokéball fallback
         if (!iconUrl) {
             iconUrl = POKEBALL_FALLBACK_ICON;
         }
 
-        return { name, iconUrl };
+        const stats = extractSpawnStats(text);
+        return { name, iconUrl, stats };
     }
 
-    // ===== 4. NOTIFICATIONS (Channel Routing: default / ntfy / discord) =====
-    function sendDiscordFallback(title, body, iconUrl, ambiguous) {
+    // ===== 4. NOTIFICATIONS (Channel Routing + Timestamp Footer) =====
+    function sendDiscordFallback(title, body, iconUrl, ambiguous, footerText) {
         if (!CONFIG.webhookUrl) {
             console.warn("[PoGo Monitor] Discord Webhook not configured.");
             return;
@@ -311,8 +345,9 @@
                 embeds: [{
                     title: title,
                     description: body,
-                    color: ambiguous ? 16761095 : 5763719, // Yellow for ambiguous, Green for verified
-                    thumbnail: { url: iconUrl || POKEBALL_FALLBACK_ICON }
+                    color: ambiguous ? 16761095 : 5763719,
+                    thumbnail: { url: iconUrl || POKEBALL_FALLBACK_ICON },
+                    footer: { text: footerText }
                 }]
             }),
             onload: function (res) {
@@ -330,14 +365,15 @@
 
     function sendPhoneAlert(title, body, iconUrl, ambiguous = false) {
         const mode = (CONFIG.notifyChannel || "default").toLowerCase();
+        const footerText = `🕒 Sent at ${getFormattedTime()}`;
 
         if (CONFIG.dryRun) {
-            console.log(`[PoGo Monitor] DRY-RUN ALERT (${mode}): ${title} | ${body.replace(/\n/g, " | ")} | Icon: ${iconUrl}`);
+            console.log(`[PoGo Monitor] DRY-RUN ALERT (${mode}): ${title} | ${body.replace(/\n/g, " | ")} | ${footerText}`);
             return;
         }
 
         if (mode === "discord") {
-            sendDiscordFallback(title, body, iconUrl, ambiguous);
+            sendDiscordFallback(title, body, iconUrl, ambiguous, footerText);
             return;
         }
 
@@ -348,7 +384,7 @@
             data: JSON.stringify({
                 topic: CONFIG.ntfyTopic,
                 title: title,
-                message: body,
+                message: `${body}\n${footerText}`,
                 priority: 4,
                 icon: iconUrl || POKEBALL_FALLBACK_ICON
             }),
@@ -357,7 +393,7 @@
                     console.log(`[PoGo Monitor] ALERT DELIVERED (ntfy HTTP 200): ${title}`);
                 } else if (mode === "default") {
                     console.warn(`[PoGo Monitor] NTFY FAILED (HTTP ${res.status}) -> Falling back to Discord Webhook`);
-                    sendDiscordFallback(title, body, iconUrl, ambiguous);
+                    sendDiscordFallback(title, body, iconUrl, ambiguous, footerText);
                 } else {
                     console.error(`[PoGo Monitor] NTFY FAILED (HTTP ${res.status}) | Fallback disabled (mode: ntfy)`);
                 }
@@ -365,7 +401,7 @@
             onerror: function () {
                 if (mode === "default") {
                     console.warn("[PoGo Monitor] NTFY NETWORK ERROR -> Falling back to Discord Webhook");
-                    sendDiscordFallback(title, body, iconUrl, ambiguous);
+                    sendDiscordFallback(title, body, iconUrl, ambiguous, footerText);
                 } else {
                     console.error("[PoGo Monitor] NTFY NETWORK ERROR | Fallback disabled (mode: ntfy)");
                 }
@@ -410,9 +446,24 @@
                 return;
             }
 
+            // Build stats lines with emojis + text fallback
+            const s = pokeInfo.stats || {};
+            const statParts = [];
+            if (s.iv)   statParts.push(`💯 ${s.iv}`);
+            if (s.cp)   statParts.push(`⚔️ CP ${s.cp}`);
+            if (s.lvl)  statParts.push(`⬆️ LVL ${s.lvl}`);
+            if (s.size) statParts.push(`📏 ${s.size}`);
+
+            const bodyLines = [];
+            if (statParts.length > 0) bodyLines.push(statParts.join(" | "));
+            if (s.dsp) bodyLines.push(s.dsp);
+            bodyLines.push(`📍 ${displayLoc}${matchedState} (${minDist} km)`);
+            bodyLines.push(statusText);
+            bodyLines.push(`📡 ${server} / ${channel}`);
+
             sendPhoneAlert(
                 `${icon} ${pokeInfo.name} (${minDist} km)`,
-                `Pokemon: ${pokeInfo.name}\nDistance: ${minDist} km\nLocation: ${displayLoc}${matchedState}\nStatus: ${statusText}\nSource: ${server} / ${channel}`,
+                bodyLines.join("\n"),
                 pokeInfo.iconUrl,
                 ambiguous
             );
@@ -548,5 +599,5 @@
 
     observer.observe(document.body, { childList: true, subtree: true });
     const { server, channel } = getServerAndChannel();
-    console.log(`[PoGo Monitor v4.2] Active on [${server} / ${channel}] | Radius: ${CONFIG.maxKm} km | Channel: ${CONFIG.notifyChannel} | Filter: ${CONFIG.notifyFilter} | Cached: ${geoCache.size}`);
+    console.log(`[PoGo Monitor v4.3] Active on [${server} / ${channel}] | Radius: ${CONFIG.maxKm} km | Channel: ${CONFIG.notifyChannel} | Filter: ${CONFIG.notifyFilter} | Cached: ${geoCache.size}`);
 })();
