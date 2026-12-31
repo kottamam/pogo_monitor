@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Discord PoGo Nearby Hundo Monitor
 // @namespace    http://tampermonkey.net/
-// @version      4.0
-// @description  Monitors Discord for nearby 100% IV spawns, ntfy.sh primary + Discord Webhook fallback, 3-tier Pokémon icons, and osm_tag=place filtering
+// @version      4.2
+// @description  Monitors Discord for nearby 100% IV spawns with ntfy/Discord routing, Verified-only filter, 3-tier Pokémon icons, and osm_tag=place filtering
 // @match        https://discord.com/channels/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
@@ -19,20 +19,21 @@
     const POKEBALL_FALLBACK_ICON = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png";
 
     // ===== 1. PERSISTENT STORAGE =====
-    const FALLBACK_DEFAULTS = GM_getValue("pogo_config", {
+    const FALLBACK_DEFAULTS = {
         homeLat: 0,
         homeLon: 0,
         maxKm: 50,
         ntfyTopic: "",
         webhookUrl: "",
+        notifyChannel: "default", // "default" (ntfy -> discord), "ntfy", or "discord"
+        notifyFilter: "all",      // "all" (verified + ambiguous) or "verified" (verified only)
         dryRun: false
-    });
+    };
 
-    // Pull defaults from the local Tampermonkey Loader if present, then layer any saved menu overrides on top
+    // Pull personal defaults from the local Tampermonkey Loader if present, then layer saved menu overrides on top
     const BASE_DEFAULTS = (typeof LOCAL_DEFAULTS !== "undefined") ? LOCAL_DEFAULTS : FALLBACK_DEFAULTS;
-    let CONFIG = { ...BASE_DEFAULTS, ...GM_getValue("pogo_config", {}) };
+    let CONFIG = { ...FALLBACK_DEFAULTS, ...BASE_DEFAULTS, ...GM_getValue("pogo_config", {}) };
 
-    // Bumped to v5 so old street-name false positives get re-checked with osm_tag=place
     const geoCache = new Map(Object.entries(GM_getValue("pogo_geo_cache_v5", {})));
     let caughtHundos = new Set(GM_getValue("pogo_caught_hundos", []).map(n => n.toLowerCase()));
     let ignoredCities = new Set(GM_getValue("pogo_ignored_cities", ["arnold"]).map(c => c.toLowerCase()));
@@ -48,6 +49,106 @@
     }
 
     // ===== 2. TAMPERMONKEY MENU COMMANDS =====
+    GM_registerMenuCommand("📡 Notification Settings (Channel & Filter)", () => {
+        const existing = document.getElementById("pogo-notify-modal");
+        if (existing) existing.remove();
+
+        const overlay = document.createElement("div");
+        overlay.id = "pogo-notify-modal";
+        Object.assign(overlay.style, {
+            position: "fixed", inset: "0", background: "rgba(0, 0, 0, 0.7)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            zIndex: "999999", fontFamily: "gg sans, sans-serif"
+        });
+
+        const box = document.createElement("div");
+        Object.assign(box.style, {
+            background: "#313338", color: "#f2f3f5", padding: "20px",
+            borderRadius: "8px", width: "340px", boxShadow: "0 8px 24px rgba(0,0,0,0.5)"
+        });
+
+        const title = document.createElement("h3");
+        title.textContent = "📡 Notification Settings";
+        Object.assign(title.style, { margin: "0 0 16px 0", fontSize: "16px" });
+
+        function createSelectField(labelText, options, currentVal) {
+            const label = document.createElement("label");
+            label.textContent = labelText;
+            Object.assign(label.style, {
+                display: "block", fontSize: "12px", fontWeight: "700",
+                textTransform: "uppercase", color: "#b5bac1", marginBottom: "6px"
+            });
+
+            const select = document.createElement("select");
+            Object.assign(select.style, {
+                width: "100%", padding: "8px 10px", marginBottom: "16px",
+                background: "#1e1f22", color: "#f2f3f5", border: "1px solid #4e5058",
+                borderRadius: "4px", fontSize: "14px", cursor: "pointer"
+            });
+
+            options.forEach(opt => {
+                const el = document.createElement("option");
+                el.value = opt.value;
+                el.textContent = opt.label;
+                if (opt.value === currentVal) el.selected = true;
+                select.appendChild(el);
+            });
+
+            return { label, select };
+        }
+
+        const channelField = createSelectField(
+            "Notification Channel",
+            [
+                { value: "default", label: "Default (ntfy primary → Discord fallback)" },
+                { value: "ntfy",    label: "ntfy Only" },
+                { value: "discord", label: "Discord Only" }
+            ],
+            (CONFIG.notifyChannel || "default").toLowerCase()
+        );
+
+        const filterField = createSelectField(
+            "Location Filter",
+            [
+                { value: "all",      label: "All (Verified + Ambiguous)" },
+                { value: "verified", label: "Verified Only (Skip Ambiguous)" }
+            ],
+            (CONFIG.notifyFilter || "all").toLowerCase()
+        );
+
+        const btnRow = document.createElement("div");
+        Object.assign(btnRow.style, { display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "4px" });
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.textContent = "Cancel";
+        Object.assign(cancelBtn.style, {
+            padding: "8px 14px", background: "transparent", color: "#dbdee1",
+            border: "none", borderRadius: "4px", cursor: "pointer"
+        });
+        cancelBtn.onclick = () => overlay.remove();
+
+        const saveBtn = document.createElement("button");
+        saveBtn.textContent = "Save";
+        Object.assign(saveBtn.style, {
+            padding: "8px 16px", background: "#5865f2", color: "#ffffff",
+            border: "none", borderRadius: "4px", cursor: "pointer", fontWeight: "600"
+        });
+        saveBtn.onclick = () => {
+            CONFIG.notifyChannel = channelField.select.value;
+            CONFIG.notifyFilter = filterField.select.value;
+            GM_setValue("pogo_config", CONFIG);
+            console.log(`[PoGo Monitor] Updated settings -> Channel: ${CONFIG.notifyChannel} | Filter: ${CONFIG.notifyFilter}`);
+            overlay.remove();
+        };
+
+        overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+        btnRow.append(cancelBtn, saveBtn);
+        box.append(title, channelField.label, channelField.select, filterField.label, filterField.select, btnRow);
+        overlay.appendChild(box);
+        document.body.appendChild(overlay);
+    });
+
     GM_registerMenuCommand("⚙️ Update Settings (Coords / KM / ntfy / Webhook)", () => {
         const lat = prompt("Home Latitude:", CONFIG.homeLat);
         if (lat === null) return;
@@ -112,7 +213,7 @@
         alert(`Dry-Run Mode is now: ${CONFIG.dryRun ? "ON (console only)" : "OFF (live alerts)"}`);
     });
 
-    GM_registerMenuCommand("🔔 Test Alerts (ntfy + Webhook)", () => {
+    GM_registerMenuCommand("🔔 Test Alerts (Active Channel)", () => {
         const testIcon = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png";
         sendPhoneAlert(
             "✅ Pikachu (Test Alert)",
@@ -120,15 +221,7 @@
             testIcon,
             false
         );
-        if (CONFIG.webhookUrl) {
-            sendDiscordFallback(
-                "✅ Pikachu (Webhook Test)",
-                "Pokemon: Pikachu\nDistance: 5 km\nLocation: St. Louis\nStatus: ✅ Verified location\nSource: Test / Manual Check",
-                testIcon,
-                false
-            );
-        }
-        alert("Test alert(s) triggered! Check your phone and DevTools Console.");
+        alert(`Test alert triggered using channel: ${CONFIG.notifyChannel || "default"}! Check your phone and DevTools Console.`);
     });
 
     // ===== 3. HELPER FUNCTIONS =====
@@ -184,11 +277,10 @@
         // 3-Tier Icon Fallback: Discord CDN Emoji (.png) -> PokeAPI Artwork -> Pokéball
         let iconUrl = null;
 
-        // Tier 1: Look for Discord CDN custom emoji matching the Pokédex number (e.g. alt=":399:")
+        // Tier 1: Discord CDN custom emoji matching the Pokédex number (e.g. alt=":399:")
         const imgs = Array.from(node.querySelectorAll('img[src*="cdn.discordapp.com/emojis/"]'));
         const pokeImg = imgs.find(img => /^:\d{1,4}:$/.test((img.alt || "").trim()));
         if (pokeImg && pokeImg.src) {
-            // Convert .webp or .gif to .png so ntfy.sh Android supports it reliably
             iconUrl = pokeImg.src.split("?")[0].replace(/\.(webp|gif)$/i, ".png");
         }
 
@@ -205,10 +297,10 @@
         return { name, iconUrl };
     }
 
-    // ===== 4. NOTIFICATIONS (ntfy.sh Primary -> Discord Webhook Fallback) =====
+    // ===== 4. NOTIFICATIONS (Channel Routing: default / ntfy / discord) =====
     function sendDiscordFallback(title, body, iconUrl, ambiguous) {
         if (!CONFIG.webhookUrl) {
-            console.warn("[PoGo Monitor] Discord Webhook fallback not configured.");
+            console.warn("[PoGo Monitor] Discord Webhook not configured.");
             return;
         }
         GM_xmlhttpRequest({
@@ -225,7 +317,7 @@
             }),
             onload: function (res) {
                 if (res.status >= 200 && res.status < 300) {
-                    console.log(`[PoGo Monitor] FALLBACK DELIVERED (Discord Webhook): ${title}`);
+                    console.log(`[PoGo Monitor] ALERT DELIVERED (Discord Webhook): ${title}`);
                 } else {
                     console.error(`[PoGo Monitor] DISCORD WEBHOOK FAILED (HTTP ${res.status}):`, res.responseText);
                 }
@@ -237,10 +329,18 @@
     }
 
     function sendPhoneAlert(title, body, iconUrl, ambiguous = false) {
+        const mode = (CONFIG.notifyChannel || "default").toLowerCase();
+
         if (CONFIG.dryRun) {
-            console.log(`[PoGo Monitor] DRY-RUN ALERT: ${title} | ${body.replace(/\n/g, " | ")} | Icon: ${iconUrl}`);
+            console.log(`[PoGo Monitor] DRY-RUN ALERT (${mode}): ${title} | ${body.replace(/\n/g, " | ")} | Icon: ${iconUrl}`);
             return;
         }
+
+        if (mode === "discord") {
+            sendDiscordFallback(title, body, iconUrl, ambiguous);
+            return;
+        }
+
         GM_xmlhttpRequest({
             method: "POST",
             url: "https://ntfy.sh/",
@@ -255,14 +355,20 @@
             onload: function (res) {
                 if (res.status === 200) {
                     console.log(`[PoGo Monitor] ALERT DELIVERED (ntfy HTTP 200): ${title}`);
-                } else {
+                } else if (mode === "default") {
                     console.warn(`[PoGo Monitor] NTFY FAILED (HTTP ${res.status}) -> Falling back to Discord Webhook`);
                     sendDiscordFallback(title, body, iconUrl, ambiguous);
+                } else {
+                    console.error(`[PoGo Monitor] NTFY FAILED (HTTP ${res.status}) | Fallback disabled (mode: ntfy)`);
                 }
             },
             onerror: function () {
-                console.warn("[PoGo Monitor] NTFY NETWORK ERROR -> Falling back to Discord Webhook");
-                sendDiscordFallback(title, body, iconUrl, ambiguous);
+                if (mode === "default") {
+                    console.warn("[PoGo Monitor] NTFY NETWORK ERROR -> Falling back to Discord Webhook");
+                    sendDiscordFallback(title, body, iconUrl, ambiguous);
+                } else {
+                    console.error("[PoGo Monitor] NTFY NETWORK ERROR | Fallback disabled (mode: ntfy)");
+                }
             }
         });
     }
@@ -298,6 +404,12 @@
         console.log(`[PoGo Monitor] Checked ${pokeInfo.name} in "${displayLoc}"${matchedState} -> ${minDist} km ${icon} [${server} / ${channel}]`);
 
         if (minDist <= CONFIG.maxKm) {
+            const filterMode = (CONFIG.notifyFilter || "all").toLowerCase();
+            if (ambiguous && filterMode === "verified") {
+                console.log(`[PoGo Monitor] Filtered out ambiguous alert (filter: verified): ${pokeInfo.name} in "${displayLoc}"`);
+                return;
+            }
+
             sendPhoneAlert(
                 `${icon} ${pokeInfo.name} (${minDist} km)`,
                 `Pokemon: ${pokeInfo.name}\nDistance: ${minDist} km\nLocation: ${displayLoc}${matchedState}\nStatus: ${statusText}\nSource: ${server} / ${channel}`,
@@ -397,7 +509,7 @@
                 return;
             }
 
-            // 1. Raw coordinates
+            // 1. Raw coordinates (always verified)
             const coordMatch = text.match(/(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/);
             if (coordMatch) {
                 const lat2 = parseFloat(coordMatch[1]);
@@ -436,5 +548,5 @@
 
     observer.observe(document.body, { childList: true, subtree: true });
     const { server, channel } = getServerAndChannel();
-    console.log(`[PoGo Monitor v4.0] Active on [${server} / ${channel}] | Radius: ${CONFIG.maxKm} km | Cached: ${geoCache.size} | Fallback: ${CONFIG.webhookUrl ? "Discord Webhook" : "None"}`);
+    console.log(`[PoGo Monitor v4.2] Active on [${server} / ${channel}] | Radius: ${CONFIG.maxKm} km | Channel: ${CONFIG.notifyChannel} | Filter: ${CONFIG.notifyFilter} | Cached: ${geoCache.size}`);
 })();
