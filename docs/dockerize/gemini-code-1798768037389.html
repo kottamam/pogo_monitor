@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PoGo Hundo Monitor — Admin Dashboard</title>
+  <style>
+    :root {
+      --bg: #1e1f22;
+      --surface: #2b2d31;
+      --surface-alt: #313338;
+      --input: #1e1f22;
+      --border: #3f4147;
+      --text: #f2f3f5;
+      --muted: #b5bac1;
+      --accent: #5865f2;
+      --accent-hover: #4752c4;
+      --green: #23a55a;
+      --yellow: #f0b232;
+      --red: #da373c;
+      --gray: #6d6f78;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .header-meta { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
+    .header-meta strong { color: var(--text); }
+
+    nav.tabs {
+      display: flex;
+      gap: 4px;
+      background: var(--surface);
+      padding: 0 24px;
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    nav.tabs button {
+      background: transparent;
+      border: none;
+      border-bottom: 3px solid transparent;
+      color: var(--muted);
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    nav.tabs button:hover { color: var(--text); }
+    nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+
+    main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .card h2 { font-size: 15px; margin-bottom: 12px; color: var(--text); }
+    .card h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 16px 0 10px; }
+
+    /* Channel Status Grid */
+    .channel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .ch-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--gray);
+      border-radius: 6px;
+      padding: 12px 14px;
+    }
+    .ch-card.active { border-left-color: var(--green); }
+    .ch-card.error, .ch-card.login_required { border-left-color: var(--red); }
+    .ch-card.starting { border-left-color: var(--yellow); }
+    .ch-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .ch-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ch-meta { font-size: 12px; color: var(--muted); }
+    .ch-err { font-size: 12px; color: #ff8a8e; margin-top: 6px; word-break: break-word; }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .badge-green { background: rgba(35, 165, 90, 0.2); color: #4ade80; }
+    .badge-red { background: rgba(218, 55, 60, 0.22); color: #ff8a8e; }
+    .badge-yellow { background: rgba(240, 178, 50, 0.2); color: #fcd34d; }
+    .badge-blue { background: rgba(88, 101, 242, 0.25); color: #a5b4fc; }
+    .badge-gray { background: rgba(109, 111, 120, 0.25); color: var(--muted); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+
+    /* Forms & Buttons */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 180px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    input[type="text"], input[type="number"], input[type="url"], input[type="time"], select {
+      background: var(--input);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 8px 10px;
+      font-size: 14px;
+      width: 100%;
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    .checkbox-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding-top: 6px; }
+    .checkbox-row label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); cursor: pointer; }
+
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn-secondary { background: #4e5058; }
+    .btn-secondary:hover { background: #6d6f78; }
+    .btn-danger { background: var(--red); }
+    .btn-danger:hover { background: #b82c30; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    /* Tag Chips */
+    .chip-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; min-height: 28px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 4px 10px;
+      font-size: 13px;
+    }
+    .chip button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .chip button:hover { color: #ff8a8e; }
+
+    .empty-msg { color: var(--muted); font-size: 13px; font-style: italic; padding: 8px 0; }
+    .actions-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+
+    #toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--surface-alt);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 9999;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PoGo Hundo Monitor v5.0</h1>
+    <div class="header-meta">
+      <span>Uptime: <strong id="hdr-uptime">--</strong></span>
+      <span>Active Channels: <strong id="hdr-active">0 / 0</strong></span>
+      <span>Last Poll: <strong id="hdr-poll">--</strong></span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="active" data-tab="overview">Overview &amp; Live Feed</button>
+    <button data-tab="channels">Channel Manager</button>
+    <button data-tab="lists">Lists Manager</button>
+    <button data-tab="settings">Settings &amp; Filters</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: OVERVIEW & LIVE FEED -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="card">
+        <h2>Monitored Channel Status</h2>
+        <div id="overview-channels" class="channel-grid">
+          <div class="empty-msg">Loading channels...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live Spawn Feed (Last 50 Processed)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Pokemon</th>
+                <th>Stats</th>
+                <th>Location</th>
+                <th>Dist</th>
+                <th>Channel</th>
+                <th>Status</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody">
+              <tr><td colspan="8" class="empty-msg">Waiting for spawns...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CHANNEL MANAGER -->
+    <section id="tab-channels" class="tab-panel">
+      <div class="card">
+        <h2>Add Discord Channel</h2>
+        <form id="add-channel-form" class="form-row">
+          <div class="field">
+            <label for="ch-name-input">Friendly Name</label>
+            <input id="ch-name-input" type="text" placeholder="e.g., PokeXperience - USA 100IV" required />
+          </div>
+          <div class="field" style="flex: 2;">
+            <label for="ch-url-input">Discord Channel URL</label>
+            <input id="ch-url-input" type="url" placeholder="https://discord.com/channels/SERVER_ID/CHANNEL_ID" required />
+          </div>
+          <button type="submit" class="btn">Add Channel</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Configured Channels</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>URL</th>
+                <th>Status</th>
+                <th>Messages</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="channels-tbody">
+              <tr><td colspan="5" class="empty-msg">No channels configured.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LISTS MANAGER -->
+    <section id="tab-lists" class="tab-panel">
+      <div class="card">
+        <h2>Caught Hundos (Deny List)</h2>
+        <p class="ch-meta" style="margin-bottom: 10px;">Skipped immediately before geocoding. Supports comma-separated entries.</p>
+        <div class="form-row">
+          <div class="field">
+            <input id="input-caughtHundos" type="text" placeholder="e.g., Impidimp, Starly, Bidoof" />
+          </div>
+          <button class="btn" onclick="addListItems('caughtHundos')">Add</button>
+        </div>
+        <div id="chips-caughtHundos" class="chip-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Priority Wishlist (VIP / Allow List)</h2>
+        <p class="ch-meta" style="margin-bottom: 10px;">Alerts at Priority 5, bypasses Min Level, and can bypass Quiet Hours.</p>
+        <div class="form-row">
+          <div class="field">
+            <input id="input-wishlist" type="text" placeholder="e.g., Frigibax, Dreepy, Larvesta, Beldum" />
+          </div>
+          <button class="btn" onclick="addListItems('wishlist')">Add</button>
+        </div>
+        <div id="chips-wishlist" class="chip-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Ignored Ambiguous Cities</h2>
+        <p class="ch-meta" style="margin-bottom: 10px;">Silenced when posted without a state name (e.g., Arnold, Glendale).</p>
+        <div class="form-row">
+          <div class="field">
+            <input id="input-ignoredCities" type="text" placeholder="e.g., Arnold, Springfield" />
+          </div>
+          <button class="btn" onclick="addListItems('ignoredCities')">Add</button>
+        </div>
+        <div id="chips-ignoredCities" class="chip-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SETTINGS & FILTERS -->
+    <section id="tab-settings" class="tab-panel">
+      <form id="settings-form" class="card">
+        <h2>Location &amp; Notification Backends</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfg-homeLat">Home Latitude</label>
+            <input id="cfg-homeLat" type="number" step="any" required />
+          </div>
+          <div class="field">
+            <label for="cfg-homeLon">Home Longitude</label>
+            <input id="cfg-homeLon" type="number" step="any" required />
+          </div>
+          <div class="field">
+            <label for="cfg-maxKm">Max Distance (km)</label>
+            <input id="cfg-maxKm" type="number" min="1" step="1" required />
+          </div>
+          <div class="field">
+            <label for="cfg-notifyChannel">Notification Channel</label>
+            <select id="cfg-notifyChannel">
+              <option value="default">Default (ntfy primary -&gt; Discord fallback)</option>
+              <option value="ntfy">ntfy Only</option>
+              <option value="discord">Discord Only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfg-ntfyTopic">ntfy.sh Topic (Primary)</label>
+            <input id="cfg-ntfyTopic" type="text" placeholder="your-private-topic" />
+          </div>
+          <div class="field">
+            <label for="cfg-webhookUrl">Discord Webhook URL (Fallback)</label>
+            <input id="cfg-webhookUrl" type="url" placeholder="https://discord.com/api/webhooks/..." />
+          </div>
+        </div>
+        <div class="checkbox-row" style="margin-top: 10px;">
+          <label><input id="cfg-dryRun" type="checkbox" /> Dry-Run Mode (Log only, do not send phone alerts)</label>
+        </div>
+
+        <h3>Spawn Filters &amp; Deduplication</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfg-locationMode">Location Filter</label>
+            <select id="cfg-locationMode">
+              <option value="all">All (Verified + Ambiguous)</option>
+              <option value="verified">Verified Only (Skip Ambiguous)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfg-minLevel">Minimum Level (0 = Any)</label>
+            <input id="cfg-minLevel" type="number" min="0" max="50" step="1" />
+          </div>
+          <div class="field">
+            <label for="cfg-dedupMinutes">Deduplication Window (Minutes)</label>
+            <input id="cfg-dedupMinutes" type="number" min="1" max="60" step="1" />
+          </div>
+        </div>
+
+        <div class="checkbox-row" style="margin-top: 10px;">
+          <label><input id="cfg-dedupEnabled" type="checkbox" /> Enable Cross-Channel Deduplication</label>
+        </div>
+
+        <div class="field" style="margin-top: 12px;">
+          <label>Always-Alert Showcase Sizes (Bypass Min Level)</label>
+          <div class="checkbox-row">
+            <label><input type="checkbox" class="size-cb" value="XXL" /> XXL</label>
+            <label><input type="checkbox" class="size-cb" value="XXS" /> XXS</label>
+            <label><input type="checkbox" class="size-cb" value="HXXL" /> HXXL</label>
+            <label><input type="checkbox" class="size-cb" value="HXXS" /> HXXS</label>
+          </div>
+        </div>
+
+        <h3>Quiet Hours</h3>
+        <div class="checkbox-row" style="margin-bottom: 10px;">
+          <label><input id="cfg-qhEnabled" type="checkbox" /> Enable Quiet Hours</label>
+          <label><input id="cfg-qhWishlist" type="checkbox" /> Priority Wishlist Bypasses Quiet Hours</label>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfg-qhStart">Start Time</label>
+            <input id="cfg-qhStart" type="time" />
+          </div>
+          <div class="field">
+            <label for="cfg-qhEnd">End Time</label>
+            <input id="cfg-qhEnd" type="time" />
+          </div>
+          <div class="field">
+            <label for="cfg-qhMode">Quiet Hours Behavior</label>
+            <select id="cfg-qhMode">
+              <option value="silent">Silent (ntfy Priority 1)</option>
+              <option value="log_only">Dashboard Log Only</option>
+              <option value="drop">Drop Completely</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="actions-bar">
+          <button type="submit" class="btn">Save Settings</button>
+          <button type="button" id="btn-test-alert" class="btn btn-secondary">Send Test Alert</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    let currentConfig = null;
+    let lastStatus = null;
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove("show"), 3000);
+    }
+
+    function formatUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      return (d ? d + "d " : "") + `${h}h ${m}m ${s}s`;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "Never";
+      return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function statusBadge(status) {
+      const map = {
+        active: "badge-green",
+        Alerted: "badge-green",
+        starting: "badge-yellow",
+        "Quiet Hours": "badge-yellow",
+        Deduped: "badge-blue",
+        disabled: "badge-gray",
+        stopped: "badge-gray",
+        Skipped: "badge-gray",
+        error: "badge-red",
+        login_required: "badge-red"
+      };
+      return `<span class="badge ${map[status] || "badge-gray"}">${esc(status)}</span>`;
+    }
+
+    // Tab switching
+    document.querySelectorAll("nav.tabs button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("nav.tabs button").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    // Poll /api/status every 5s
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status");
+        if (!res.ok) return;
+        const data = await res.json();
+        lastStatus = data;
+
+        const channels = data.channels || [];
+        const activeCount = channels.filter((c) => c.status === "active").length;
+        document.getElementById("hdr-uptime").textContent = formatUptime(data.uptimeSec || 0);
+        document.getElementById("hdr-active").textContent = `${activeCount} / ${channels.length}`;
+        document.getElementById("hdr-poll").textContent = new Date().toLocaleTimeString();
+
+        renderOverviewChannels(channels);
+        renderChannelTable(channels);
+        renderHistory(data.history || []);
+      } catch (err) {
+        console.error("Status poll failed:", err);
+      }
+    }
+
+    function renderOverviewChannels(channels) {
+      const container = document.getElementById("overview-channels");
+      if (!channels.length) {
+        container.innerHTML = '<div class="empty-msg">No channels added yet. Go to Channel Manager to add one.</div>';
+        return;
+      }
+      container.innerHTML = channels.map((ch) => `
+        <div class="ch-card ${esc(ch.status)}">
+          <div class="ch-card-top">
+            <span class="ch-name" title="${esc(ch.name)}">${esc(ch.name)}</span>
+            ${statusBadge(ch.status)}
+          </div>
+          <div class="ch-meta">Messages: <strong>${ch.messageCount || 0}</strong> &bull; Last: ${formatTime(ch.lastMessageAt)}</div>
+          ${ch.error ? `<div class="ch-err">${esc(ch.error)}</div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    function renderChannelTable(channels) {
+      const tbody = document.getElementById("channels-tbody");
+      if (!channels.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-msg">No channels configured.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = channels.map((ch) => `
+        <tr>
+          <td><strong>${esc(ch.name)}</strong></td>
+          <td class="mono">${esc(ch.url)}</td>
+          <td>${statusBadge(ch.status)}</td>
+          <td>${ch.messageCount || 0}</td>
+          <td style="white-space: nowrap;">
+            <button class="btn btn-sm btn-secondary" onclick="toggleChannel('${esc(ch.id)}')">
+              ${ch.enabled ? "Disable" : "Enable"}
+            </button>
+            <button class="btn btn-sm btn-danger" onclick="deleteChannel('${esc(ch.id)}')">Remove</button>
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    function renderHistory(history) {
+      const tbody = document.getElementById("history-tbody");
+      const rows = history.slice(0, 50);
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-msg">No spawns processed yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map((h) => {
+        const s = h.stats || {};
+        const statText = [
+          s.iv ? `IV ${s.iv}` : "",
+          s.cp ? `CP ${s.cp}` : "",
+          s.lvl !== undefined ? `L${s.lvl}` : "",
+          s.size ? s.size : ""
+        ].filter(Boolean).join(" | ") || "-";
+
+        return `
+          <tr>
+            <td class="mono">${formatTime(h.timestamp)}</td>
+            <td><strong>${esc(h.pokemon)}</strong></td>
+            <td class="mono">${esc(statText)}</td>
+            <td>${esc(h.location || "-")}</td>
+            <td>${h.distanceKm !== undefined ? h.distanceKm + " km" : "-"}</td>
+            <td>${esc(h.channelName || "-")}</td>
+            <td>${statusBadge(h.status)}</td>
+            <td class="mono">${esc(h.reason || "")}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Channel CRUD
+    document.getElementById("add-channel-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("ch-name-input").value.trim();
+      const url = document.getElementById("ch-url-input").value.trim();
+      const res = await fetch("/api/channels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, url })
+      });
+      if (res.ok) {
+        document.getElementById("ch-name-input").value = "";
+        document.getElementById("ch-url-input").value = "";
+        showToast("Channel added and tab opened.");
+        await loadConfig();
+        await fetchStatus();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to add channel.");
+      }
+    });
+
+    async function toggleChannel(id) {
+      const res = await fetch(`/api/channels/${encodeURIComponent(id)}/toggle`, { method: "PATCH" });
+      if (res.ok) {
+        showToast("Channel state updated.");
+        await loadConfig();
+        await fetchStatus();
+      }
+    }
+
+    async function deleteChannel(id) {
+      if (!confirm("Remove this channel from monitoring?")) return;
+      const res = await fetch(`/api/channels/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (res.ok) {
+        showToast("Channel removed.");
+        await loadConfig();
+        await fetchStatus();
+      }
+    }
+
+    // Config & Lists
+    async function loadConfig() {
+      const res = await fetch("/api/config");
+      if (!res.ok) return;
+      currentConfig = await res.json();
+      populateSettingsForm(currentConfig);
+      renderAllLists();
+    }
+
+    async function persistConfig(msg) {
+      const res = await fetch("/api/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(currentConfig)
+      });
+      if (res.ok) {
+        currentConfig = await res.json();
+        showToast(msg || "Settings saved.");
+      } else {
+        showToast("Failed to save settings.");
+      }
+    }
+
+    function renderAllLists() {
+      ["caughtHundos", "wishlist", "ignoredCities"].forEach((key) => {
+        const container = document.getElementById("chips-" + key);
+        const items = (currentConfig.lists && currentConfig.lists[key]) || [];
+        if (!items.length) {
+          container.innerHTML = '<span class="empty-msg">Empty list</span>';
+          return;
+        }
+        container.innerHTML = [...items].sort().map((val) => `
+          <span class="chip">
+            ${esc(val)}
+            <button type="button" title="Remove" onclick="removeListItem('${key}', '${esc(val).replace(/'/g, "\\'")}')">&times;</button>
+          </span>
+        `).join("");
+      });
+    }
+
+    async function addListItems(key) {
+      if (!currentConfig) return;
+      const input = document.getElementById("input-" + key);
+      const additions = input.value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (!additions.length) return;
+      const set = new Set((currentConfig.lists[key] || []).map((s) => s.toLowerCase()));
+      additions.forEach((item) => set.add(item));
+      currentConfig.lists[key] = Array.from(set).sort();
+      input.value = "";
+      renderAllLists();
+      await persistConfig("List updated.");
+    }
+
+    async function removeListItem(key, val) {
+      if (!currentConfig) return;
+      currentConfig.lists[key] = (currentConfig.lists[key] || []).filter(
+        (item) => item.toLowerCase() !== val.toLowerCase()
+      );
+      renderAllLists();
+      await persistConfig("Item removed.");
+    }
+
+    // Enter key support on list inputs
+    ["caughtHundos", "wishlist", "ignoredCities"].forEach((key) => {
+      document.getElementById("input-" + key).addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); addListItems(key); }
+      });
+    });
+
+    function populateSettingsForm(cfg) {
+      document.getElementById("cfg-homeLat").value = cfg.homeLat ?? 0;
+      document.getElementById("cfg-homeLon").value = cfg.homeLon ?? 0;
+      document.getElementById("cfg-maxKm").value = cfg.maxKm ?? 200;
+
+      const n = cfg.notifications || {};
+      document.getElementById("cfg-notifyChannel").value = n.channel || "default";
+      document.getElementById("cfg-ntfyTopic").value = n.ntfyTopic || "";
+      document.getElementById("cfg-webhookUrl").value = n.webhookUrl || "";
+      document.getElementById("cfg-dryRun").checked = Boolean(n.dryRun);
+
+      const f = cfg.filters || {};
+      document.getElementById("cfg-locationMode").value = f.locationMode || "all";
+      document.getElementById("cfg-minLevel").value = f.minLevel ?? 0;
+      document.getElementById("cfg-dedupEnabled").checked = Boolean(f.dedupEnabled);
+      document.getElementById("cfg-dedupMinutes").value = f.dedupMinutes ?? 15;
+      const sizes = new Set((f.alwaysAlertSizes || []).map((s) => s.toUpperCase()));
+      document.querySelectorAll(".size-cb").forEach((cb) => { cb.checked = sizes.has(cb.value); });
+
+      const q = cfg.quietHours || {};
+      document.getElementById("cfg-qhEnabled").checked = Boolean(q.enabled);
+      document.getElementById("cfg-qhStart").value = q.start || "23:00";
+      document.getElementById("cfg-qhEnd").value = q.end || "07:00";
+      document.getElementById("cfg-qhMode").value = q.mode || "silent";
+      document.getElementById("cfg-qhWishlist").checked = Boolean(q.wishlistBypasses);
+    }
+
+    document.getElementById("settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentConfig) return;
+
+      currentConfig.homeLat = parseFloat(document.getElementById("cfg-homeLat").value);
+      currentConfig.homeLon = parseFloat(document.getElementById("cfg-homeLon").value);
+      currentConfig.maxKm = parseFloat(document.getElementById("cfg-maxKm").value);
+
+      currentConfig.notifications = {
+        channel: document.getElementById("cfg-notifyChannel").value,
+        ntfyTopic: document.getElementById("cfg-ntfyTopic").value.trim(),
+        webhookUrl: document.getElementById("cfg-webhookUrl").value.trim(),
+        dryRun: document.getElementById("cfg-dryRun").checked
+      };
+
+      const selectedSizes = Array.from(document.querySelectorAll(".size-cb:checked")).map((cb) => cb.value);
+      currentConfig.filters = {
+        locationMode: document.getElementById("cfg-locationMode").value,
+        minLevel: parseInt(document.getElementById("cfg-minLevel").value, 10) || 0,
+        alwaysAlertSizes: selectedSizes,
+        dedupEnabled: document.getElementById("cfg-dedupEnabled").checked,
+        dedupMinutes: parseInt(document.getElementById("cfg-dedupMinutes").value, 10) || 15
+      };
+
+      currentConfig.quietHours = {
+        enabled: document.getElementById("cfg-qhEnabled").checked,
+        start: document.getElementById("cfg-qhStart").value || "23:00",
+        end: document.getElementById("cfg-qhEnd").value || "07:00",
+        mode: document.getElementById("cfg-qhMode").value,
+        wishlistBypasses: document.getElementById("cfg-qhWishlist").checked
+      };
+
+      await persistConfig("All settings saved.");
+    });
+
+    document.getElementById("btn-test-alert").addEventListener("click", async () => {
+      const res = await fetch("/api/test-alert", { method: "POST" });
+      if (res.ok) {
+        const data = await res.json();
+        showToast(`Test alert sent (${data.result}).`);
+      } else {
+        showToast("Failed to send test alert.");
+      }
+    });
+
+    // Boot
+    loadConfig();
+    fetchStatus();
+    setInterval(fetchStatus, 5000);
+  </script>
+</body>
+</html>
