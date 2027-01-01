@@ -1,0 +1,16 @@
+{
+  "name": "pogo-hundo-monitor",
+  "version": "5.0.0",
+  "description": "Headless Playwright Discord Pokemon GO 100% IV Monitor with Web Dashboard",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "login": "node src/login.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "csv-parse": "^7.0.3",
+    "express": "^4.21.2",
+    "playwright": "1.66.0"
+  }
+}
