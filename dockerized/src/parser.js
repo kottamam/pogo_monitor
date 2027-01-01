@@ -73,7 +73,10 @@ function parseSpawnMessage(text, emojiUrls = [], { assumeUS = false } = {}) {
     /\bat\s+\d{1,2}:\d{2}(\d{1,2})_\s+([\p{L}][\p{L}\p{M} .'’♀♂-]*?)(?=\s*(?::|\b(?:IV|CP|LVL|SIZE|DSP)\b|\n|$))/iu
   );
   const genderTaggedNameMatch = text.match(
-    /\b([\p{Lu}][\p{L}\p{M}.'’ ()-]*?)\s+(?:male|female)\b/u
+    /\b([\p{Lu}][\p{L}\p{M}.'’ ()-]*?)\s+(?:male|female|genderless)\b/u
+  );
+  const emojiTaggedNameMatch = text.match(
+    /:[a-z0-9_]+:\s+([\p{L}][\p{L}\p{M} .'’()♀♂-]*?)(?=\s*(?::(?:male|female|genderless|iv|cp\d*|lvl|size|dsp):|\b(?:male|female|genderless)\b|\n|$))/iu
   );
   const numberedSpawnMatch = text.match(
     /(?:^|\s)\d+_\s+([\p{L}][\p{L}\p{M} .'’♀♂-]*?)(?=\s*(?::|\b(?:IV|CP|LVL|SIZE|DSP)\b|\n|$))/iu
@@ -89,6 +92,7 @@ function parseSpawnMessage(text, emojiUrls = [], { assumeUS = false } = {}) {
     timestampHash: Boolean(timestampHashMatch),
     timestampOrdinal: Boolean(timestampOrdinalMatch),
     genderTaggedName: Boolean(genderTaggedNameMatch),
+    emojiTaggedName: Boolean(emojiTaggedNameMatch),
     ordinal: Boolean(numberedSpawnMatch),
     pokedexNumber: Boolean(dexNumberMatch),
     catchEmAll: Boolean(catchEmAllMatch),
@@ -107,6 +111,8 @@ function parseSpawnMessage(text, emojiUrls = [], { assumeUS = false } = {}) {
     name = numberedSpawnMatch[1].trim();
   } else if (genderTaggedNameMatch) {
     name = genderTaggedNameMatch[1].trim();
+  } else if (emojiTaggedNameMatch) {
+    name = emojiTaggedNameMatch[1].trim();
   } else {
     const pokemonMatch = catchEmAllMatch || dexNumberMatch;
     if (pokemonMatch) {
@@ -115,13 +121,28 @@ function parseSpawnMessage(text, emojiUrls = [], { assumeUS = false } = {}) {
     }
   }
 
-  const pokemonEmoji = emojiUrls.find((emoji) => /^:\d{1,4}:$/.test((emoji.alt || "").trim()));
+  const normalizePokemonLabel = (label) =>
+    label
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+  const normalizedName = normalizePokemonLabel(name);
+  const namedPokemonEmoji = emojiUrls.find((emoji) => {
+    const alt = typeof emoji.alt === "string" ? emoji.alt.trim() : "";
+    const normalizedAlt = normalizePokemonLabel(alt.replace(/^:|:$/g, "").replace(/_(?:normal|shiny)$/i, ""));
+    return normalizedAlt === normalizedName;
+  });
+  const numberedPokemonEmoji = emojiUrls.find((emoji) => /^:\d{1,4}:$/.test((emoji.alt || "").trim()));
   let iconUrl = null;
-  if (pokemonEmoji && pokemonEmoji.src) {
-    iconUrl = pokemonEmoji.src.split("?")[0].replace(/\.(webp|gif)$/i, ".png");
-  }
-  if (!iconUrl && dexNum && dexNum >= 1 && dexNum <= 1025) {
+  if (namedPokemonEmoji && namedPokemonEmoji.src) {
+    iconUrl = namedPokemonEmoji.src;
+  } else if (dexNum && dexNum >= 1 && dexNum <= 1025) {
     iconUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNum}.png`;
+  } else if (numberedPokemonEmoji && numberedPokemonEmoji.src) {
+    iconUrl = numberedPokemonEmoji.src.split("?")[0].replace(/\.(webp|gif)$/i, ".png");
+  } else if (emojiUrls[0] && emojiUrls[0].src) {
+    iconUrl = emojiUrls[0].src;
   }
   if (!iconUrl) iconUrl = POKEBALL_FALLBACK_ICON;
 
