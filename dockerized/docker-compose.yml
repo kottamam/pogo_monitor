@@ -1,0 +1,15 @@
+services:
+  pogo-monitor:
+    build: .
+    container_name: pogo-hundo-monitor
+    restart: unless-stopped
+    init: true
+    ipc: host
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=America/Chicago
+      - DATA_DIR=/app/data
+      - PORT=3000
