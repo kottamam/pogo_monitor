@@ -123,6 +123,15 @@
     th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
     tr:hover td { background: rgba(255, 255, 255, 0.02); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+    .location-source-icon {
+      display: inline-block;
+      width: 18px;
+      margin-right: 5px;
+      font-size: 12px;
+      text-align: center;
+      vertical-align: middle;
+      cursor: help;
+    }
 
     /* Forms & Buttons */
     .form-grid {
@@ -470,6 +479,18 @@
         .replace(/"/g, "&quot;");
     }
 
+    function locationSourceIcon(source) {
+      if (!source) return "";
+      const sourceInfo = {
+        local_csv: { icon: "🗺️", label: "SimpleMaps US Cities CSV" },
+        photon_cache: { icon: "🌐", label: "Photon (cached result)" },
+        photon_api: { icon: "🌐", label: "Photon API" },
+        raw_coords: { icon: "📍", label: "Coordinates from spawn" }
+      };
+      const info = sourceInfo[source] || { icon: "ℹ️", label: `Other source: ${source}` };
+      return `<span class="location-source-icon" role="img" aria-label="${esc(info.label)}" title="${esc(info.label)}">${info.icon}</span>`;
+    }
+
     function safePokemonImageUrl(value) {
       try {
         const url = new URL(value);
@@ -609,6 +630,7 @@
         const s = h.stats || {};
         const debug = h.parseDebug;
         const imageUrl = safePokemonImageUrl(h.iconUrl);
+        const sourceIcon = locationSourceIcon(h.geoSource);
         const detailsKey = JSON.stringify([h.timestamp, h.channelName, h.pokemon, h.location]);
         const statText = [
           s.iv ? `IV ${s.iv}` : "",
@@ -638,7 +660,7 @@
               </div>
             </td>
             <td class="mono">${esc(statText)}</td>
-            <td>${esc(h.location || "-")}</td>
+            <td>${sourceIcon}${esc(h.location || "-")}</td>
             <td>${h.distanceKm !== undefined ? h.distanceKm + " km" : "-"}</td>
             <td>${esc(h.channelName || "-")}</td>
             <td>${statusBadge(h.status)}</td>
