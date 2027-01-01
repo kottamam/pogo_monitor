@@ -269,7 +269,8 @@ async function startMonitor() {
       "--disable-gpu",
       "--mute-audio",
       "--disable-extensions",
-      "--disable-background-networking"
+      "--disable-background-networking",
+      "--js-flags=--max-old-space-size=256"
     ]
   });
   await syncChannels();
