@@ -30,11 +30,13 @@ async function evaluateSpawn(parsed, channelMeta) {
   const ignoredCities = new Set(config.lists.ignoredCities.map((city) => city.toLowerCase()));
   const baseRecord = {
     pokemon: parsed.name,
+    iconUrl: parsed.iconUrl,
     stats,
     channelName: channelMeta.name,
     location:
       parsed.rawLocation ||
-      (parsed.rawCoords ? `${parsed.rawCoords.lat}, ${parsed.rawCoords.lon}` : "Unknown")
+      (parsed.rawCoords ? `${parsed.rawCoords.lat}, ${parsed.rawCoords.lon}` : "Unknown"),
+    ...(parsed.parseDebug ? { parseDebug: parsed.parseDebug } : {})
   };
 
   if (caught.has(nameLower)) {
