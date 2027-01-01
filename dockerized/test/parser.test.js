@@ -170,6 +170,34 @@ test("preserves parenthetical regional forms in gender-tagged Catch 'Em All name
   assert.equal(parsed.parseDebug, undefined);
 });
 
+test("extracts genderless Catch 'Em All species names", () => {
+  const parsed = parseSpawnMessage(
+    "[09:59] Friday, 1 January 2027 at 09:59azelf_normal shiny Azelf genderless :100_2: windy_boosted (Boosted) (:dsp: 20:04) :perfect: :IV: 100.0 :CP2: 723 :LVL: 8 :MS: Confusion / Swift :earth1: Pharr, United States :flag_us::CatchEmAll:",
+    [{ alt: "azelf_normal", src: "https://cdn.discordapp.com/emojis/123.png?size=44" }]
+  );
+
+  assert.equal(parsed.name, "Azelf");
+  assert.equal(parsed.rawLocation, "Pharr, United States");
+  assert.equal(parsed.stats.cp, "723");
+  assert.equal(parsed.stats.lvl, 8);
+  assert.equal(parsed.iconUrl, "https://cdn.discordapp.com/emojis/123.png?size=44");
+  assert.equal(parsed.parseDebug, undefined);
+});
+
+test("extracts regional Catch 'Em All names after a colon-wrapped species emoji", () => {
+  const parsed = parseSpawnMessage(
+    "[10:19] Friday, 1 January 2027 at 10:19:meowth_alola: Meowth Alolan :male::iv: 100.00 (15/15/15) :cp: 683 :lvl: 30 :size: M :dsp: in 7 minutes (0h 6m 34s)\nScratch :Normal: Foul Play :Dark:\nHoward, United States :flag_us:By Catch'emAll-#02🔍 Reveal Coords,ceasmallSupport Us",
+    [{ alt: ":meowth_alola:", src: "https://cdn.discordapp.com/emojis/1214584802741588008.png?size=44" }]
+  );
+
+  assert.equal(parsed.name, "Meowth Alolan");
+  assert.equal(parsed.rawLocation, "Howard, United States");
+  assert.equal(parsed.stats.cp, "683");
+  assert.equal(parsed.stats.lvl, 30);
+  assert.equal(parsed.iconUrl, "https://cdn.discordapp.com/emojis/1214584802741588008.png?size=44");
+  assert.equal(parsed.parseDebug, undefined);
+});
+
 test("prefers coordinates when a US spawn includes them", () => {
   const parsed = parseSpawnMessage("🇺🇸 38.6270, -90.1994 :500: #463 Doduo");
 
