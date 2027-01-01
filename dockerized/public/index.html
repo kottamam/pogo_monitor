@@ -188,6 +188,21 @@
 
     .empty-msg { color: var(--muted); font-size: 13px; font-style: italic; padding: 8px 0; }
     .actions-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .parse-debug { margin-top: 6px; max-width: 420px; font-size: 12px; }
+    .parse-debug summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+    .parse-debug pre {
+      max-height: 240px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: var(--input);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      padding: 8px;
+      margin-top: 6px;
+    }
+    .parse-debug-meta { color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
 
     #toast {
       position: fixed;
@@ -565,6 +580,9 @@
 
     function renderHistory(history) {
       const tbody = document.getElementById("history-tbody");
+      const expandedDetails = new Set(
+        Array.from(tbody.querySelectorAll("details.parse-debug[open]"), (details) => details.dataset.key)
+      );
       const rows = history.slice(0, 50);
       if (!rows.length) {
         tbody.innerHTML = '<tr><td colspan="8" class="empty-msg">No spawns processed yet.</td></tr>';
@@ -572,17 +590,30 @@
       }
       tbody.innerHTML = rows.map((h) => {
         const s = h.stats || {};
+        const debug = h.parseDebug;
+        const detailsKey = JSON.stringify([h.timestamp, h.channelName, h.pokemon, h.location]);
         const statText = [
           s.iv ? `IV ${s.iv}` : "",
           s.cp ? `CP ${s.cp}` : "",
           s.lvl !== undefined ? `L${s.lvl}` : "",
           s.size ? s.size : ""
         ].filter(Boolean).join(" | ") || "-";
+        const nameDetails = debug ? `
+          <details class="parse-debug" data-key="${esc(detailsKey)}" ${expandedDetails.has(detailsKey) ? "open" : ""}>
+            <summary>Show source &amp; parse details</summary>
+            <div class="parse-debug-meta">Channel: ${esc(h.channelName || "-")}</div>
+            <div class="parse-debug-meta">Name patterns: ${esc(Object.entries(debug.nameFormats || {}).map(([name, matched]) => `${name} ${matched ? "matched" : "no match"}`).join(" | "))}</div>
+            <div class="parse-debug-meta">Emoji labels: ${esc((debug.emojiAltLabels || []).join(", ") || "none")}</div>
+            ${debug.emojiAssets && debug.emojiAssets.length ? `<div class="parse-debug-meta">Emoji assets: ${esc(debug.emojiAssets.map((asset) => `${asset.alt || "(no label)"} — ${asset.src || "(no URL)"}`).join(" | "))}</div>` : ""}
+            ${debug.rawMessageTruncated ? '<div class="parse-debug-meta">Source text truncated to 4,000 characters.</div>' : ""}
+            <pre>${esc(debug.rawMessage || "")}</pre>
+          </details>
+        ` : "";
 
         return `
           <tr>
             <td class="mono">${formatTime(h.timestamp)}</td>
-            <td><strong>${esc(h.pokemon)}</strong></td>
+            <td><strong>${esc(h.pokemon)}</strong>${nameDetails}</td>
             <td class="mono">${esc(statText)}</td>
             <td>${esc(h.location || "-")}</td>
             <td>${h.distanceKm !== undefined ? h.distanceKm + " km" : "-"}</td>
