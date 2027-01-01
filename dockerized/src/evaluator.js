@@ -34,7 +34,8 @@ async function evaluateSpawn(parsed, channelMeta) {
     channelName: channelMeta.name,
     location:
       parsed.rawLocation ||
-      (parsed.rawCoords ? `${parsed.rawCoords.lat}, ${parsed.rawCoords.lon}` : "Unknown")
+      (parsed.rawCoords ? `${parsed.rawCoords.lat}, ${parsed.rawCoords.lon}` : "Unknown"),
+    ...(parsed.parseDebug ? { parseDebug: parsed.parseDebug } : {})
   };
 
   if (caught.has(nameLower)) {

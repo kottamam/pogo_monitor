@@ -19,7 +19,10 @@ async function handleMessage(payload, channel, state) {
   watchdogAlerted = false;
 
   try {
-    const parsed = parseSpawnMessage(payload.text || "", payload.emojis || []);
+    const isUSChannel = /(?:\bUSA\b|\uD83C\uDDFA\uD83C\uDDF8)/i.test(channel.name);
+    const parsed = parseSpawnMessage(payload.text || "", payload.emojis || [], {
+      assumeUS: isUSChannel
+    });
     if (parsed) {
       await evaluateSpawn(parsed, {
         id: channel.id,

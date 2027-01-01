@@ -29,7 +29,7 @@ function extractSpawnStats(text) {
   if (ivMatch) stats.iv = ivMatch[1].trim();
   else if (/(?::100:)/.test(text)) stats.iv = "100%";
 
-  const cpMatch = text.match(/(?::cp:|\bCP)\s*(\d+)/i);
+  const cpMatch = text.match(/(?::cp2:|:cp:|\bCP)\s*(\d+)/i);
   if (cpMatch) stats.cp = cpMatch[1];
 
   const levelMatch = text.match(/(?::lvl:|\bLVL)\s*([\d.]+)/i);
@@ -50,11 +50,15 @@ function extractSpawnStats(text) {
   return stats;
 }
 
-function parseSpawnMessage(text, emojiUrls = []) {
+function parseSpawnMessage(text, emojiUrls = [], { assumeUS = false } = {}) {
+  const compactSpawnMatch = text.match(
+    /^\s*([\p{L}][\p{L}\p{M} .’'-]*?)\s+(\d{1,2})\s+(\d{1,4})\s+([\p{L}\p{M} .,'’()-]+?)\s+in\s+(\d+)\s+(seconds?|minutes?|hours?)(?=\s|$)/iu
+  );
   const isUS =
     text.includes(":flag_us:") ||
     text.includes("United States") ||
-    text.includes("\uD83C\uDDFA\uD83C\uDDF8");
+    text.includes("\uD83C\uDDFA\uD83C\uDDF8") ||
+    (assumeUS && compactSpawnMatch !== null);
   if (!isUS) return null;
 
   let name = "100% IV Pokemon";
@@ -62,13 +66,53 @@ function parseSpawnMessage(text, emojiUrls = []) {
   const pokeXperienceMatch = text.match(
     /at\s+\d{1,2}:\d{2}(\d{1,4})\s+([^:\n]+?)(?=\s*:)/i
   );
+  const timestampHashMatch = text.match(
+    /\bat\s+\d{1,2}:\d{2}([0-9a-f]{5,8})\s+([\p{L}][\p{L}\p{M} .’♀♂'-]*?)(?=\s*(?:\(|:|\b(?:IV|CP|LVL|SIZE|DSP)\b|\n|$))/iu
+  );
+  const timestampOrdinalMatch = text.match(
+    /\bat\s+\d{1,2}:\d{2}(\d{1,2})_\s+([\p{L}][\p{L}\p{M} .'’♀♂-]*?)(?=\s*(?::|\b(?:IV|CP|LVL|SIZE|DSP)\b|\n|$))/iu
+  );
+  const genderTaggedNameMatch = text.match(
+    /\b([\p{Lu}][\p{L}\p{M}.'’ ()-]*?)\s+(?:male|female)\b/u
+  );
+  const numberedSpawnMatch = text.match(
+    /(?:^|\s)\d+_\s+([\p{L}][\p{L}\p{M} .'’♀♂-]*?)(?=\s*(?::|\b(?:IV|CP|LVL|SIZE|DSP)\b|\n|$))/iu
+  );
+  const dexNumberMatch = text.match(
+    /(?:^|\s)#(\d{1,4})\s+([^:\n]+?)(?=\s*(?::|\b(?:CP|LVL|IV|SIZE|DSP)\b|\n|$))/im
+  );
   const catchEmAllMatch = text.match(
     /:(\d{1,4}):\s+([^:\n?#][^:\n?]*?)(?=\s*(?::|\?|\n|$))/i
   );
-  const pokemonMatch = pokeXperienceMatch || catchEmAllMatch;
-  if (pokemonMatch) {
-    dexNum = Number.parseInt(pokemonMatch[1], 10);
-    name = pokemonMatch[2].trim();
+  const nameFormats = {
+    pokeXperience: Boolean(pokeXperienceMatch),
+    timestampHash: Boolean(timestampHashMatch),
+    timestampOrdinal: Boolean(timestampOrdinalMatch),
+    genderTaggedName: Boolean(genderTaggedNameMatch),
+    ordinal: Boolean(numberedSpawnMatch),
+    pokedexNumber: Boolean(dexNumberMatch),
+    catchEmAll: Boolean(catchEmAllMatch),
+    compact: Boolean(compactSpawnMatch)
+  };
+  if (timestampHashMatch) {
+    name = timestampHashMatch[2].trim();
+  } else if (timestampOrdinalMatch) {
+    name = timestampOrdinalMatch[2].trim();
+  } else if (pokeXperienceMatch) {
+    dexNum = Number.parseInt(pokeXperienceMatch[1], 10);
+    name = pokeXperienceMatch[2].trim();
+  } else if (compactSpawnMatch) {
+    name = compactSpawnMatch[1].trim();
+  } else if (numberedSpawnMatch) {
+    name = numberedSpawnMatch[1].trim();
+  } else if (genderTaggedNameMatch) {
+    name = genderTaggedNameMatch[1].trim();
+  } else {
+    const pokemonMatch = catchEmAllMatch || dexNumberMatch;
+    if (pokemonMatch) {
+      dexNum = Number.parseInt(pokemonMatch[1], 10);
+      name = pokemonMatch[2].trim();
+    }
   }
 
   const pokemonEmoji = emojiUrls.find((emoji) => /^:\d{1,4}:$/.test((emoji.alt || "").trim()));
@@ -90,7 +134,7 @@ function parseSpawnMessage(text, emojiUrls = []) {
       lon: Number.parseFloat(coordinateMatch[2])
     };
   } else {
-    rawLocation = extractLocation(text);
+    rawLocation = extractLocation(text) || (compactSpawnMatch && compactSpawnMatch[4].trim());
   }
   if (!rawCoords && !rawLocation) return null;
   if (
@@ -100,13 +144,40 @@ function parseSpawnMessage(text, emojiUrls = []) {
     return null;
   }
 
+  const stats = extractSpawnStats(text);
+  if (compactSpawnMatch) {
+    stats.lvl ??= Number.parseInt(compactSpawnMatch[2], 10);
+    stats.cp ??= compactSpawnMatch[3];
+    stats.dsp ??= `DSP: in ${compactSpawnMatch[5]} ${compactSpawnMatch[6]}`;
+  }
+
+  const parseDebug =
+    name === "100% IV Pokemon"
+      ? {
+          rawMessage: text.slice(0, 4000),
+          rawMessageTruncated: text.length > 4000,
+          emojiAltLabels: emojiUrls
+            .map((emoji) => (typeof emoji.alt === "string" ? emoji.alt.trim() : ""))
+            .filter(Boolean)
+            .slice(0, 30),
+          emojiAssets: emojiUrls
+            .slice(0, 30)
+            .map((emoji) => ({
+              alt: typeof emoji.alt === "string" ? emoji.alt.trim().slice(0, 200) : "",
+              src: typeof emoji.src === "string" ? emoji.src.slice(0, 500) : ""
+            })),
+          nameFormats
+        }
+      : undefined;
+
   return {
     name,
     dexNum,
     iconUrl,
-    stats: extractSpawnStats(text),
+    stats,
     rawCoords,
-    rawLocation
+    rawLocation,
+    parseDebug
   };
 }
 
